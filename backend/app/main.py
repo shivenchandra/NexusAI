@@ -1,0 +1,32 @@
+from fastapi import FastAPI, Depends, HTTPException
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.db.database import engine, get_db, Base
+from app.models.document import Document
+from app.models.document_chunk import DocumentChunk
+from app.api.documents import router as documents_router
+
+Base.metadata.create_all(bind=engine)
+
+app = FastAPI(
+    title="NexusAI",
+    description="Enterprise Knowledge Intelligence Platform",
+    version="1.0.0"
+)
+
+app.include_router(documents_router)
+
+
+@app.get("/")
+def home():
+    return {"message": "Welcome to NexusAI", "status": "running"}
+
+
+@app.get("/health")
+def health(db: Session = Depends(get_db)):
+    try:
+        db.execute(text("SELECT 1"))
+        return {"status": "healthy", "database": "connected"}
+    except Exception:
+        raise HTTPException(503, "Database unavailable")

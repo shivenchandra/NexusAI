@@ -1,0 +1,99 @@
+
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi import APIRouter, UploadFile, File, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from app.db.database import get_db
+from app.models.document import Document
+from app.models.document_chunk import DocumentChunk
+
+from app.services.document_processor import (
+    extract_text,
+    clean_text,
+    chunk_text
+)
+
+router = APIRouter(prefix="/documents", tags=["Documents"])
+
+UPLOAD_DIR = Path("uploads")
+UPLOAD_DIR.mkdir(exist_ok=True)
+
+
+@router.post("/upload")
+async def upload_document(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db)
+):
+    if not file.filename or Path(file.filename).suffix.lower() != ".pdf":
+        raise HTTPException(400, "Only PDF files are supported")
+
+    file_bytes = await file.read()
+
+    if not file_bytes:
+        raise HTTPException(400, "Empty PDF file")
+
+    if len(file_bytes) > 10 * 1024 * 1024:
+        raise HTTPException(413, "File exceeds 10 MB limit")
+
+    if not file_bytes.startswith(b"%PDF-"):
+        raise HTTPException(400, "Invalid PDF file")
+
+    try:
+        extracted = extract_text(file_bytes)
+        cleaned = clean_text(extracted)
+
+        if not cleaned:
+            raise HTTPException(
+                422,
+                "No extractable text found in PDF"
+            )
+
+        chunks = chunk_text(cleaned)
+
+        stored_name = f"{uuid4()}.pdf"
+        file_path = UPLOAD_DIR / stored_name
+
+        file_path.write_bytes(file_bytes)
+
+        document = Document(
+            filename=Path(file.filename).name,
+            status="processed"
+        )
+
+        db.add(document)
+        db.flush()
+
+        for index, content in enumerate(chunks):
+            db.add(
+                DocumentChunk(
+                    document_id=document.id,
+                    chunk_index=index,
+                    content=content
+                )
+            )
+
+        db.commit()
+
+        return {
+            "message": "Document processed successfully",
+            "document_id": document.id,
+            "filename": document.filename,
+            "total_chunks": len(chunks)
+        }
+
+    except HTTPException:
+        db.rollback()
+        raise
+
+    except Exception:
+        db.rollback()
+
+        if "file_path" in locals():
+            file_path.unlink(missing_ok=True)
+
+        raise HTTPException(
+            500,
+            "Document processing failed"
+        )
