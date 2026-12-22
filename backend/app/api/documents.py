@@ -1,4 +1,3 @@
-
 from pathlib import Path
 from uuid import uuid4
 
@@ -14,6 +13,7 @@ from app.services.document_processor import (
     clean_text,
     chunk_text
 )
+from app.services.embedder import embed_texts
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
 
@@ -51,6 +51,7 @@ async def upload_document(
             )
 
         chunks = chunk_text(cleaned)
+        vectors = embed_texts(chunks)
 
         stored_name = f"{uuid4()}.pdf"
         file_path = UPLOAD_DIR / stored_name
@@ -70,7 +71,8 @@ async def upload_document(
                 DocumentChunk(
                     document_id=document.id,
                     chunk_index=index,
-                    content=content
+                    content=content,
+                    embedding=vectors[index]
                 )
             )
 

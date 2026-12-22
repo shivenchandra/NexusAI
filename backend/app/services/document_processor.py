@@ -1,4 +1,4 @@
-
+import re
 from pypdf import PdfReader
 from io import BytesIO
 
@@ -33,20 +33,26 @@ def chunk_text(text: str, chunk_size=1000, overlap=150):
     if chunk_size <= 0 or overlap < 0 or overlap >= chunk_size:
         raise ValueError("Invalid chunk size or overlap")
 
-    chunks = []
-    start = 0
+    units = [u.strip() for u in re.split(r"(?<=[.!?])\s+|\n+", text) if u.strip()]
+    chunks, current = [], ""
 
-    while start < len(text):
-        end = min(start + chunk_size, len(text))
+    for unit in units:
+        while len(unit) > chunk_size:
+            if current:
+                chunks.append(current)
+                current = ""
+            chunks.append(unit[:chunk_size])
+            unit = unit[chunk_size - overlap:]
 
-        chunk = text[start:end].strip()
+        if current and len(current) + len(unit) + 1 > chunk_size:
+            chunks.append(current)
+            tail = current[-overlap:] if overlap else ""
+            tail = tail[tail.find(" ") + 1:] if " " in tail else ""
+            current = f"{tail} {unit}".strip()
+        else:
+            current = f"{current} {unit}".strip() if current else unit
 
-        if chunk:
-            chunks.append(chunk)
-
-        if end == len(text):
-            break
-
-        start = end - overlap
+    if current:
+        chunks.append(current)
 
     return chunks

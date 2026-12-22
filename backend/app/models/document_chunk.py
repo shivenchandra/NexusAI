@@ -1,5 +1,5 @@
-
-from sqlalchemy import Integer, Text, ForeignKey
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import Integer, Text, ForeignKey, Nullable, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.database import Base
@@ -29,3 +29,5 @@ class DocumentChunk(Base):
         Text,
         nullable=False
     )
+
+    embedding = mapped_column(Vector(384), nullable=True)
