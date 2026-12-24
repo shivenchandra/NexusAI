@@ -1,11 +1,11 @@
 from pathlib import Path
 from uuid import uuid4
-from app.models.audit_log import add_log
 from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.security import require_admin
 from app.db.database import get_db
+from app.models.audit_log import add_log
 from app.models.document import Document
 from app.models.document_chunk import DocumentChunk
 from app.models.user import User
@@ -16,6 +16,7 @@ from app.services.document_processor import (
     chunk_text
 )
 from app.services.embedder import embed_texts
+from app.services.semantic_cache import invalidate_company_cache
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
 
@@ -78,6 +79,7 @@ async def upload_document(
             ))
 
         add_log(db, user, "upload", document.filename, [document.id])
+        invalidate_company_cache(db, user.company_id)
         db.commit()
 
         return {
