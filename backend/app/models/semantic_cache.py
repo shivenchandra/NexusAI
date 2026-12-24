@@ -15,6 +15,7 @@ class SemanticCache(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
     access_scope: Mapped[str] = mapped_column(String(10), index=True)
+    filter_key: Mapped[str] = mapped_column(String(80), default="all:0", index=True)
     top_k: Mapped[int] = mapped_column(Integer, default=4)
     question: Mapped[str] = mapped_column(Text, nullable=False)
     question_embedding = mapped_column(Vector(384), nullable=False)

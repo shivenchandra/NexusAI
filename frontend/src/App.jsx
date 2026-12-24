@@ -5,6 +5,7 @@ import AuthScreen from "./components/AuthScreen";
 import Sidebar from "./components/Sidebar";
 import AskWorkspace from "./components/AskWorkspace";
 import KnowledgeBase from "./components/KnowledgeBase";
+import AnswerHistory from "./components/AnswerHistory";
 import AdminConsole from "./components/AdminConsole";
 
 export default function App() {
@@ -12,6 +13,8 @@ export default function App() {
   const [booting, setBooting] = useState(true);
   const [activeTab, setActiveTab] = useState("ask");
   const [documents, setDocuments] = useState([]);
+  const [history, setHistory] = useState([]);
+  const [selectedHistoryItem, setSelectedHistoryItem] = useState(null);
   const [authView, setAuthView] = useState(null); // null -> landing page, "login" | "register" -> AuthScreen
   const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
 
@@ -62,7 +65,18 @@ export default function App() {
     setToken(null);
     setUser(null);
     setDocuments([]);
+    setHistory([]);
+    setSelectedHistoryItem(null);
     setAuthView(null);
+  }
+
+  function handleRecordHistory(entry) {
+    setHistory((prev) => [entry, ...prev].slice(0, 30));
+  }
+
+  function handleOpenHistoryItem(item) {
+    setSelectedHistoryItem(item);
+    setActiveTab("ask");
   }
 
   if (booting) {
@@ -101,14 +115,29 @@ export default function App() {
         activeTab={activeTab}
         onTabChange={setActiveTab}
         docCount={documents.length}
+        historyCount={history.length}
         onLogout={handleLogout}
         dark={dark}
         onToggleTheme={toggleTheme}
       />
       <main className="flex-1 min-w-0">
-        {activeTab === "ask" && <AskWorkspace docCount={documents.length} />}
+        {activeTab === "ask" && (
+          <AskWorkspace
+            docCount={documents.length}
+            user={user}
+            selectedHistoryItem={selectedHistoryItem}
+            onRecordHistory={handleRecordHistory}
+          />
+        )}
         {activeTab === "documents" && (
           <KnowledgeBase user={user} documents={documents} onRefresh={refreshDocuments} />
+        )}
+        {activeTab === "history" && (
+          <AnswerHistory
+            history={history}
+            onOpenItem={handleOpenHistoryItem}
+            onClear={() => setHistory([])}
+          />
         )}
         {activeTab === "admin" && user.role === "admin" && <AdminConsole />}
       </main>

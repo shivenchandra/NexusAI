@@ -15,7 +15,7 @@ from app.models.audit_log import add_log
 from app.models.document import Document
 from app.models.document_chunk import DocumentChunk
 from app.models.user import User
-from app.services.access import visible_to
+from app.services.access import document_filters
 from app.services.embedder import embed_query
 from app.services.semantic_cache import find_cached_answer, store_cached_answer
 
@@ -32,6 +32,8 @@ SYSTEM_PROMPT = (
 class AskRequest(BaseModel):
     question: str
     top_k: int = 4
+    department: str | None = None
+    days: int | None = None
 
 
 def _generate_answer(prompt: str) -> str:
@@ -68,7 +70,7 @@ def ask(req: AskRequest, db: Session = Depends(get_db), user: User = Depends(get
 
     query_embedding = embed_query(req.question)
 
-    cached = find_cached_answer(db, user, query_embedding, req.top_k)
+    cached = find_cached_answer(db, user, query_embedding, req.top_k, req.department, req.days)
     if cached:
         entry, similarity = cached
         sources = json.loads(entry.sources_json)
@@ -84,9 +86,9 @@ def ask(req: AskRequest, db: Session = Depends(get_db), user: User = Depends(get
     distance = DocumentChunk.embedding.cosine_distance(query_embedding)
 
     rows = db.execute(
-        select(DocumentChunk, Document.filename, distance.label("distance"))
+        select(DocumentChunk, Document.filename, Document.department, distance.label("distance"))
         .join(Document, Document.id == DocumentChunk.document_id)
-        .where(DocumentChunk.embedding.is_not(None), *visible_to(user))
+        .where(DocumentChunk.embedding.is_not(None), *document_filters(user, req.department, req.days))
         .order_by(distance)
         .limit(req.top_k)
     ).all()
@@ -98,7 +100,7 @@ def ask(req: AskRequest, db: Session = Depends(get_db), user: User = Depends(get
 
     context = "\n\n".join(
         f"[{i}] ({filename}, chunk {chunk.chunk_index})\n{chunk.content}"
-        for i, (chunk, filename, _) in enumerate(rows, start=1)
+        for i, (chunk, filename, _, _) in enumerate(rows, start=1)
     )
 
     try:
@@ -111,14 +113,25 @@ def ask(req: AskRequest, db: Session = Depends(get_db), user: User = Depends(get
             "ref": i,
             "document_id": chunk.document_id,
             "filename": filename,
+            "department": dept,
             "chunk_index": chunk.chunk_index,
             "score": round(1 - dist, 4),
             "snippet": chunk.content[:200],
         }
-        for i, (chunk, filename, dist) in enumerate(rows, start=1)
+        for i, (chunk, filename, dept, dist) in enumerate(rows, start=1)
     ]
 
-    store_cached_answer(db, user, req.question, query_embedding, req.top_k, answer, sources)
+    store_cached_answer(
+        db,
+        user,
+        req.question,
+        query_embedding,
+        req.top_k,
+        answer,
+        sources,
+        req.department,
+        req.days,
+    )
     add_log(db, user, "ask", req.question, [s["document_id"] for s in sources])
     db.commit()
 

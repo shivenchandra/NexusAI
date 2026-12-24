@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.config import llm_settings
 from app.models.semantic_cache import SemanticCache
 from app.models.user import User
-from app.services.access import access_scope_for
+from app.services.access import access_scope_for, cache_filter_key
 
 
 def find_cached_answer(
@@ -15,10 +15,13 @@ def find_cached_answer(
     user: User,
     query_embedding: list[float],
     top_k: int,
+    department: str | None = None,
+    days: int | None = None,
 ) -> tuple[SemanticCache, float] | None:
     """Return the best matching non-expired cache entry for the user's tenant and role scope."""
     now = datetime.now(timezone.utc)
     scope = access_scope_for(user)
+    fkey = cache_filter_key(department, days)
     distance = SemanticCache.question_embedding.cosine_distance(query_embedding)
 
     row = db.execute(
@@ -26,6 +29,7 @@ def find_cached_answer(
         .where(
             SemanticCache.company_id == user.company_id,
             SemanticCache.access_scope == scope,
+            SemanticCache.filter_key == fkey,
             SemanticCache.top_k == top_k,
             SemanticCache.expires_at > now,
         )
@@ -54,6 +58,8 @@ def store_cached_answer(
     top_k: int,
     answer: str,
     sources: list[dict],
+    department: str | None = None,
+    days: int | None = None,
 ) -> None:
     """Persist a new semantic cache entry scoped to the user's company and visibility level."""
     expires_at = datetime.now(timezone.utc) + timedelta(hours=llm_settings.CACHE_TTL_HOURS)
@@ -61,6 +67,7 @@ def store_cached_answer(
         SemanticCache(
             company_id=user.company_id,
             access_scope=access_scope_for(user),
+            filter_key=cache_filter_key(department, days),
             top_k=top_k,
             question=question,
             question_embedding=query_embedding,

@@ -11,7 +11,7 @@ from app.models.document import Document
 from app.models.document_chunk import DocumentChunk
 from app.models.user import User
 
-from app.services.access import visible_to
+from app.services.access import normalize_allowed_roles, visible_to
 
 from app.services.document_processor import (
     extract_text,
@@ -40,6 +40,8 @@ def list_documents(user: User = Depends(get_current_user), db: Session = Depends
             "filename": d.filename,
             "status": d.status,
             "visibility": d.visibility,
+            "department": d.department,
+            "allowed_roles": [r for r in d.allowed_roles.split(",") if r],
             "created_at": d.created_at,
         }
         for d in docs
@@ -50,11 +52,17 @@ def list_documents(user: User = Depends(get_current_user), db: Session = Depends
 async def upload_document(
     file: UploadFile = File(...),
     visibility: str = Form("all"),
+    department: str = Form("general"),
+    allowed_roles: str = Form(""),
     user: User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
-    if visibility not in ("all", "admin"):
-        raise HTTPException(422, "visibility must be 'all' or 'admin'")
+    if visibility not in ("all", "admin", "role"):
+        raise HTTPException(422, "visibility must be 'all', 'admin', or 'role'")
+
+    normalized_roles = normalize_allowed_roles(allowed_roles) if visibility == "role" else ""
+    if visibility == "role" and not normalized_roles:
+        raise HTTPException(422, "allowed_roles is required when visibility is 'role'")
 
     if not file.filename or Path(file.filename).suffix.lower() != ".pdf":
         raise HTTPException(400, "Only PDF files are supported")
@@ -87,7 +95,9 @@ async def upload_document(
             filename=Path(file.filename).name,
             status="processed",
             company_id=user.company_id,
-            visibility=visibility
+            visibility=visibility,
+            department=department.strip().lower() or "general",
+            allowed_roles=normalized_roles,
         )
         db.add(document)
         db.flush()

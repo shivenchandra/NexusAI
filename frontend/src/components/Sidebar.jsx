@@ -1,9 +1,10 @@
-import { Building2, FileText, LogOut, Moon, ShieldCheck, Sparkles, Sun } from "lucide-react";
+import { Building2, Clock, FileText, LogOut, Moon, ShieldCheck, Sparkles, Sun } from "lucide-react";
 
-export default function Sidebar({ user, activeTab, onTabChange, docCount, onLogout, dark, onToggleTheme }) {
+export default function Sidebar({ user, activeTab, onTabChange, docCount, historyCount, onLogout, dark, onToggleTheme }) {
   const navItems = [
     { id: "ask", label: "Ask & Search", icon: Sparkles },
     { id: "documents", label: "Knowledge Base", icon: FileText, badge: docCount },
+    { id: "history", label: "Answer History", icon: Clock, badge: historyCount || undefined },
     ...(user.role === "admin" ? [{ id: "admin", label: "Governance & Cache", icon: ShieldCheck }] : []),
   ];
 

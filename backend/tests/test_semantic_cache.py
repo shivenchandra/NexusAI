@@ -12,7 +12,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.api.ask import AskRequest, _generate_answer, ask
 from app.models.semantic_cache import SemanticCache
-from app.services.access import access_scope_for
+from app.services.access import access_scope_for, normalize_allowed_roles
 from app.services.semantic_cache import (
     find_cached_answer,
     invalidate_company_cache,
@@ -27,13 +27,16 @@ class SemanticCacheTests(unittest.TestCase):
 
     def test_access_scope_for_roles(self):
         self.assertEqual(access_scope_for(self.admin), "admin")
-        self.assertEqual(access_scope_for(self.member), "all")
+        self.assertEqual(access_scope_for(self.member), "member")
+        finance = SimpleNamespace(id=3, company_id=10, role="Finance")
+        self.assertEqual(access_scope_for(finance), "finance")
+        self.assertEqual(normalize_allowed_roles("Finance, manager, finance"), ",finance,manager,")
 
     def test_find_cached_answer_hit_increments_counter(self):
         entry = SemanticCache(
             id=5,
             company_id=10,
-            access_scope="all",
+            access_scope="member",
             top_k=4,
             question="What is the phone policy?",
             question_embedding=[0.1] * 384,

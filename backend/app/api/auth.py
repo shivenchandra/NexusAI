@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.security import create_token, get_current_user, hash_password, require_admin, verify_password
 from app.db.database import get_db
+from app.models.audit_log import add_log
 from app.models.user import Company, User
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
@@ -14,10 +15,17 @@ router = APIRouter(prefix="/auth", tags=["Auth"])
 class NewUser(BaseModel):
     email: str
     password: str = Field(min_length=8, max_length=72)
+    role: str = "member"
 
 
-class Register(NewUser):
+class Register(BaseModel):
+    email: str
+    password: str = Field(min_length=8, max_length=72)
     company_name: str
+
+
+class RoleAssign(BaseModel):
+    role: str
 
 
 def add_user(db: Session, data: NewUser, role: str, company_id: int):
@@ -42,7 +50,35 @@ def register(data: Register, db: Session = Depends(get_db)):
 
 @router.post("/users")
 def add_member(data: NewUser, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
-    return add_user(db, data, "member", admin.company_id)
+    role = (data.role or "member").strip().lower()
+    return add_user(db, data, role, admin.company_id)
+
+
+@router.get("/users")
+def list_users(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    users = db.scalars(
+        select(User).where(User.company_id == admin.company_id).order_by(User.id)
+    ).all()
+    return [{"id": u.id, "email": u.email, "role": u.role} for u in users]
+
+
+@router.patch("/users/{user_id}")
+def update_user_role(
+    user_id: int,
+    data: RoleAssign,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    target = db.scalar(select(User).where(User.id == user_id, User.company_id == admin.company_id))
+    if not target:
+        raise HTTPException(404, "User not found")
+    if target.id == admin.id and data.role.strip().lower() != "admin":
+        raise HTTPException(400, "Cannot demote yourself from admin")
+
+    target.role = data.role.strip().lower()
+    add_log(db, admin, "role_change", f"{target.email} -> {target.role}", [])
+    db.commit()
+    return {"id": target.id, "email": target.email, "role": target.role}
 
 
 @router.post("/login")

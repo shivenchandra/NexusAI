@@ -32,3 +32,5 @@ class Document(Base):
 
     company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
     visibility: Mapped[str] = mapped_column(String(10), default="all")
+    department: Mapped[str] = mapped_column(String(50), default="general")
+    allowed_roles: Mapped[str] = mapped_column(String(255), default="")
