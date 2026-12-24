@@ -1,14 +1,17 @@
 from pathlib import Path
 from uuid import uuid4
 from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.security import require_admin
+from app.core.security import get_current_user, require_admin
 from app.db.database import get_db
 from app.models.audit_log import add_log
 from app.models.document import Document
 from app.models.document_chunk import DocumentChunk
 from app.models.user import User
+
+from app.services.access import visible_to
 
 from app.services.document_processor import (
     extract_text,
@@ -22,6 +25,25 @@ router = APIRouter(prefix="/documents", tags=["Documents"])
 
 UPLOAD_DIR = Path("uploads")
 UPLOAD_DIR.mkdir(exist_ok=True)
+
+
+@router.get("")
+def list_documents(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    docs = db.scalars(
+        select(Document)
+        .where(*visible_to(user))
+        .order_by(Document.id.desc())
+    ).all()
+    return [
+        {
+            "id": d.id,
+            "filename": d.filename,
+            "status": d.status,
+            "visibility": d.visibility,
+            "created_at": d.created_at,
+        }
+        for d in docs
+    ]
 
 
 @router.post("/upload")

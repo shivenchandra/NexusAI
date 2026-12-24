@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.security import create_token, hash_password, require_admin, verify_password
+from app.core.security import create_token, get_current_user, hash_password, require_admin, verify_password
 from app.db.database import get_db
 from app.models.user import Company, User
 
@@ -51,3 +51,15 @@ def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get
     if not user or not verify_password(form.password, user.password_hash):
         raise HTTPException(401, "Wrong email or password")
     return {"access_token": create_token(user), "token_type": "bearer"}
+
+
+@router.get("/me")
+def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    company = db.get(Company, user.company_id)
+    return {
+        "id": user.id,
+        "email": user.email,
+        "role": user.role,
+        "company_id": user.company_id,
+        "company_name": company.name if company else "",
+    }
