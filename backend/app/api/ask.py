@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.config import llm_settings
 from app.core.security import get_current_user
 from app.db.database import get_db
+from app.models.audit_log import add_log
 from app.models.document import Document
 from app.models.document_chunk import DocumentChunk
 from app.models.user import User
@@ -45,6 +46,8 @@ def ask(req: AskRequest, db: Session = Depends(get_db), user: User = Depends(get
     ).all()
 
     if not rows:
+        add_log(db, user, "ask", req.question, [])
+        db.commit()
         return {"answer": "No documents are available to you yet.", "sources": []}
 
     context = "\n\n".join(
@@ -66,17 +69,19 @@ def ask(req: AskRequest, db: Session = Depends(get_db), user: User = Depends(get
     except Exception as e:
         raise HTTPException(502, f"LLM call failed: {e}")
 
-    return {
-        "answer": answer,
-        "sources": [
-            {
-                "ref": i,
-                "document_id": chunk.document_id,
-                "filename": filename,
-                "chunk_index": chunk.chunk_index,
-                "score": round(1 - dist, 4),
-                "snippet": chunk.content[:200],
-            }
-            for i, (chunk, filename, dist) in enumerate(rows, start=1)
-        ],
-    }
+    sources = [
+        {
+            "ref": i,
+            "document_id": chunk.document_id,
+            "filename": filename,
+            "chunk_index": chunk.chunk_index,
+            "score": round(1 - dist, 4),
+            "snippet": chunk.content[:200],
+        }
+        for i, (chunk, filename, dist) in enumerate(rows, start=1)
+    ]
+
+    add_log(db, user, "ask", req.question, [s["document_id"] for s in sources])
+    db.commit()
+
+    return {"answer": answer, "sources": sources}

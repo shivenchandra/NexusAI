@@ -1,6 +1,6 @@
 from pathlib import Path
 from uuid import uuid4
-
+from app.models.audit_log import add_log
 from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException
 from sqlalchemy.orm import Session
 
@@ -52,17 +52,12 @@ async def upload_document(
         cleaned = clean_text(extracted)
 
         if not cleaned:
-            raise HTTPException(
-                422,
-                "No extractable text found in PDF"
-            )
+            raise HTTPException(422, "No extractable text found in PDF")
 
         chunks = chunk_text(cleaned)
         vectors = embed_texts(chunks)
 
-        stored_name = f"{uuid4()}.pdf"
-        file_path = UPLOAD_DIR / stored_name
-
+        file_path = UPLOAD_DIR / f"{uuid4()}.pdf"
         file_path.write_bytes(file_bytes)
 
         document = Document(
@@ -71,20 +66,18 @@ async def upload_document(
             company_id=user.company_id,
             visibility=visibility
         )
-
         db.add(document)
         db.flush()
 
         for index, content in enumerate(chunks):
-            db.add(
-                DocumentChunk(
-                    document_id=document.id,
-                    chunk_index=index,
-                    content=content,
-                    embedding=vectors[index]
-                )
-            )
+            db.add(DocumentChunk(
+                document_id=document.id,
+                chunk_index=index,
+                content=content,
+                embedding=vectors[index]
+            ))
 
+        add_log(db, user, "upload", document.filename, [document.id])
         db.commit()
 
         return {
@@ -100,11 +93,6 @@ async def upload_document(
 
     except Exception:
         db.rollback()
-
         if "file_path" in locals():
             file_path.unlink(missing_ok=True)
-
-        raise HTTPException(
-            500,
-            "Document processing failed"
-        )
+        raise HTTPException(500, "Document processing failed")
