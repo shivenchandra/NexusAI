@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "https://nexusai-py8p.onrender.com/$1"
+    }
+  ]
+}
