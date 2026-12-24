@@ -6,9 +6,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import llm_settings
+from app.core.security import get_current_user
 from app.db.database import get_db
 from app.models.document import Document
 from app.models.document_chunk import DocumentChunk
+from app.models.user import User
+from app.services.access import visible_to
 from app.services.embedder import embed_query
 
 router = APIRouter(tags=["Ask"])
@@ -27,7 +30,7 @@ class AskRequest(BaseModel):
 
 
 @router.post("/ask")
-def ask(req: AskRequest, db: Session = Depends(get_db)):
+def ask(req: AskRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     if not llm_settings.GEMINI_API_KEY:
         raise HTTPException(503, "GEMINI_API_KEY is not set in .env")
 
@@ -36,13 +39,13 @@ def ask(req: AskRequest, db: Session = Depends(get_db)):
     rows = db.execute(
         select(DocumentChunk, Document.filename, distance.label("distance"))
         .join(Document, Document.id == DocumentChunk.document_id)
-        .where(DocumentChunk.embedding.is_not(None))
+        .where(DocumentChunk.embedding.is_not(None), *visible_to(user))
         .order_by(distance)
         .limit(req.top_k)
     ).all()
 
     if not rows:
-        return {"answer": "No documents have been uploaded yet.", "sources": []}
+        return {"answer": "No documents are available to you yet.", "sources": []}
 
     context = "\n\n".join(
         f"[{i}] ({filename}, chunk {chunk.chunk_index})\n{chunk.content}"

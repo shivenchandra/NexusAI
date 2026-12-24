@@ -1,12 +1,14 @@
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import APIRouter, UploadFile, File, Depends, HTTPException
+from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.core.security import require_admin
 from app.db.database import get_db
 from app.models.document import Document
 from app.models.document_chunk import DocumentChunk
+from app.models.user import User
 
 from app.services.document_processor import (
     extract_text,
@@ -24,8 +26,13 @@ UPLOAD_DIR.mkdir(exist_ok=True)
 @router.post("/upload")
 async def upload_document(
     file: UploadFile = File(...),
+    visibility: str = Form("all"),
+    user: User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
+    if visibility not in ("all", "admin"):
+        raise HTTPException(422, "visibility must be 'all' or 'admin'")
+
     if not file.filename or Path(file.filename).suffix.lower() != ".pdf":
         raise HTTPException(400, "Only PDF files are supported")
 
@@ -60,7 +67,9 @@ async def upload_document(
 
         document = Document(
             filename=Path(file.filename).name,
-            status="processed"
+            status="processed",
+            company_id=user.company_id,
+            visibility=visibility
         )
 
         db.add(document)

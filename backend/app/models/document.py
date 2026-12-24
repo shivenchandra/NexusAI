@@ -1,5 +1,5 @@
 
-from sqlalchemy import String, Integer, DateTime
+from sqlalchemy import String, Integer, DateTime, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 
@@ -29,3 +29,6 @@ class Document(Base):
         DateTime(timezone=True),
         server_default=func.now()
     )
+
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
+    visibility: Mapped[str] = mapped_column(String(10), default="all")
